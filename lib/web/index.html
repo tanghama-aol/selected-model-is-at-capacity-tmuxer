@@ -3,127 +3,216 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Codex 续跑监控</title>
+<title>Agent 续跑监控</title>
 <style>
 :root {
-  --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e3e6eb;
-  --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --idle: #6b7280;
-  --pre: #0f172a; --pre-text: #e2e8f0;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1115; --card: #181b22; --text: #e5e7eb; --muted: #9ca3af; --line: #2a2f3a;
-    --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --idle: #9ca3af;
-    --pre: #0b0d11; --pre-text: #cbd5e1;
-  }
+  --bg: #070a12; --panel: rgba(18, 24, 38, .78); --panel-2: rgba(26, 34, 52, .9);
+  --text: #e6ebf5; --muted: #8492ab; --line: rgba(120, 140, 180, .2);
+  --accent: #5eead4; --accent-2: #818cf8;
+  --ok: #34d399; --warn: #fbbf24; --bad: #fb7185; --idle: #64748b; --goal: #c084fc; --ask: #38bdf8;
+  --claude: #fb923c; --codex: #22d3ee;
+  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, Menlo, monospace;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text);
-  font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-  padding: 14px 10px; border-bottom: 1px solid var(--line); background: var(--card); }
-header h1 { font-size: 18px; margin: 0; flex: 1; }
-main { margin: 0; padding: 10px; display: grid; gap: 10px; justify-items: stretch; }
-section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
-section h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
-button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line);
-  background: var(--card); color: var(--text); cursor: pointer; }
-button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-button.small { padding: 2px 8px; font-size: 12px; }
+html, body { height: 100%; }
+body { margin: 0; color: var(--text); background: var(--bg);
+  font: 13px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  background-image:
+    radial-gradient(900px 420px at 8% -10%, rgba(94, 234, 212, .13), transparent 60%),
+    radial-gradient(800px 480px at 100% 0%, rgba(129, 140, 248, .16), transparent 60%),
+    linear-gradient(rgba(120, 140, 180, .045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 140, 180, .045) 1px, transparent 1px);
+  background-size: auto, auto, 28px 28px, 28px 28px; background-attachment: fixed; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(120, 140, 180, .3); border-radius: 8px; }
+
+/* ---- 顶栏 ---- */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px;
+  border-bottom: 1px solid var(--line); background: rgba(7, 10, 18, .7); backdrop-filter: blur(10px);
+  position: sticky; top: 0; z-index: 5; }
+.logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+  font: 700 15px var(--mono); color: #04121a;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 0 18px rgba(94, 234, 212, .45); }
+header h1 { margin: 0; font-size: 16px; letter-spacing: .5px;
+  background: linear-gradient(90deg, #fff, var(--accent) 60%, var(--accent-2));
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+header .sub { color: var(--muted); font: 11px var(--mono); }
+.grow { flex: 1; }
+main { padding: 10px; display: grid; gap: 10px; }
+
+/* ---- 通用控件 ---- */
+button { font: inherit; padding: 4px 11px; border-radius: 7px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .04); color: var(--text); cursor: pointer; white-space: nowrap;
+  transition: border-color .15s, background .15s, box-shadow .15s, transform .05s; }
+button:hover:not(:disabled) { border-color: var(--accent); background: rgba(94, 234, 212, .1);
+  box-shadow: 0 0 12px rgba(94, 234, 212, .18); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: .35; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, select:focus-visible, .tab:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { color: #04121a; border-color: transparent; font-weight: 600;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+button.primary:hover:not(:disabled) { background: linear-gradient(135deg, #99f6e4, #a5b4fc); }
+button.danger:hover:not(:disabled) { border-color: var(--bad); background: rgba(251, 113, 133, .12);
+  box-shadow: 0 0 12px rgba(251, 113, 133, .2); color: var(--bad); }
+button.xs { padding: 1px 9px; font-size: 12px; border-radius: 6px; }
 .muted { color: var(--muted); font-size: 12px; }
-.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  border: 1px solid currentColor; white-space: nowrap; }
-.WORKING { color: var(--ok); } .CAPACITY { color: var(--bad); }
-.STOPPED { color: var(--warn); } .GONE { color: var(--idle); }
-.sessions { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-.session { display: flex; align-items: center; gap: 8px; padding: 8px 10px;
-  border: 1px solid var(--line); border-radius: 6px; }
-.session label { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; min-width: 0; }
-button.danger { color: var(--bad); }
-.PAUSED { color: var(--warn); }
-.session.on { border-color: var(--accent); }
-.session .name { font-weight: 600; word-break: break-all; }
-.tag { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--accent); color: #fff; }
-.panes { display: grid; gap: 12px; }
-.pane { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
-.pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.pane-head .target { font-weight: 700; font-family: ui-monospace, Menlo, monospace; }
-.pane-head .grow { flex: 1; }
-.kv { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; font-size: 13px; }
-.kv b { font-weight: 600; }
-details pre { background: var(--pre); color: var(--pre-text); padding: 8px; border-radius: 4px;
-  overflow-x: auto; font-size: 12px; margin: 6px 0 0; }
-form.cfg { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 16px; }
-form.cfg label { display: grid; gap: 3px; font-size: 13px; }
-form.cfg input, form.cfg select { font: inherit; padding: 4px 8px; border: 1px solid var(--line);
-  border-radius: 4px; background: var(--bg); color: var(--text); width: 100%; }
-#logs { max-height: 260px; overflow-y: auto; font-family: ui-monospace, Menlo, monospace; font-size: 12px;
-  white-space: pre-wrap; margin: 0; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 19px; white-space: nowrap; color: var(--c, var(--idle));
+  background: color-mix(in srgb, var(--c, var(--idle)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c, var(--idle)) 45%, transparent); }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+  box-shadow: 0 0 8px currentColor; }
+.s-WORKING { --c: var(--ok); } .s-CAPACITY { --c: var(--bad); } .s-STOPPED { --c: var(--warn); }
+.s-GONE, .s-OFF { --c: var(--idle); } .s-PAUSED { --c: var(--warn); } .s-GOAL { --c: var(--goal); }
+.s-WAITING { --c: var(--ask); }
+.s-WORKING.pill::before, .tab .dot.s-WORKING { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
+.kind { font: 700 10px/17px var(--mono); padding: 0 6px; border-radius: 5px; letter-spacing: .4px;
+  text-transform: uppercase; color: #04121a; background: var(--idle); white-space: nowrap; }
+.kind.claude { background: var(--claude); box-shadow: 0 0 10px rgba(251, 146, 60, .4); }
+.kind.codex { background: var(--codex); box-shadow: 0 0 10px rgba(34, 211, 238, .4); }
+.kind.shell { color: var(--text); background: rgba(120, 140, 180, .25); }
 #err { color: var(--bad); }
-.empty { color: var(--muted); padding: 8px 0; }
+#err:empty { display: none; }
+.empty { color: var(--muted); padding: 14px 4px; }
+
+/* ---- 会话卡片：每张两行（状态行 + 操作行），最多显示两行卡片 ---- */
+.block { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 0; }
+.toolbar h2 { margin: 0 6px 0 2px; font-size: 13px; letter-spacing: 1px; color: var(--muted); font-weight: 600; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px;
+  padding: 8px 10px 10px; max-height: 158px; overflow-y: auto; }
+.card { --c: var(--idle); height: 66px; padding: 7px 10px 7px 13px; border-radius: 10px; cursor: pointer;
+  position: relative; overflow: hidden; display: grid; grid-template-rows: 24px 24px; gap: 4px;
+  background: var(--panel-2); border: 1px solid var(--line); transition: border-color .15s, box-shadow .15s; }
+.card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--c); box-shadow: 0 0 12px var(--c); }
+.card:hover { border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+.card.active { border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(94, 234, 212, .35), 0 0 22px rgba(94, 234, 212, .16); }
+.card.off { opacity: .72; }
+.row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.card .name { font: 600 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .info { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--muted); font-size: 12px; }
+.switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px;
+  color: var(--muted); margin-right: auto; user-select: none; }
+.switch input { appearance: none; width: 28px; height: 16px; border-radius: 999px; margin: 0; cursor: pointer;
+  background: rgba(120, 140, 180, .3); position: relative; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input:checked { background: var(--accent); box-shadow: 0 0 10px rgba(94, 234, 212, .5); }
+.switch input:checked::after { transform: translateX(12px); }
+
+/* ---- Tab 页 ---- */
+.tabs { display: flex; align-items: flex-end; gap: 2px; padding: 8px 10px 0; overflow-x: auto;
+  border-bottom: 1px solid var(--line); }
+.tab { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; cursor: pointer;
+  border: 1px solid transparent; border-bottom: none; border-radius: 9px 9px 0 0; background: none;
+  color: var(--muted); font: 600 12px var(--mono); position: relative; top: 1px; box-shadow: none; }
+.tab:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, .04); box-shadow: none;
+  border-color: transparent; }
+.tab.active, .tab.active:hover { color: var(--text); background: var(--panel-2); border-color: var(--line);
+  box-shadow: inset 0 2px 0 var(--accent); }
+.tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--idle));
+  box-shadow: 0 0 8px var(--c, var(--idle)); }
+.tab-gap { flex: 1; min-width: 12px; }
+.panel { padding: 12px; }
+.pane + .pane { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pane-head .target { font: 700 14px var(--mono); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin: 10px 0; }
+.stat { padding: 5px 10px; border-radius: 8px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line);
+  min-width: 0; }
+.stat small { display: block; color: var(--muted); font-size: 11px; }
+.stat b { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.term { border-radius: 10px; border: 1px solid var(--line); overflow: hidden; background: #05070c; }
+.term-bar { display: flex; align-items: center; gap: 6px; padding: 5px 10px; font: 11px var(--mono);
+  color: var(--muted); background: rgba(255, 255, 255, .04); border-bottom: 1px solid var(--line); }
+.term-bar i { width: 9px; height: 9px; border-radius: 50%; background: #fb7185; }
+.term-bar i:nth-child(2) { background: #fbbf24; } .term-bar i:nth-child(3) { background: #34d399; margin-right: 6px; }
+.term pre { margin: 0; padding: 10px 12px; max-height: 46vh; min-height: 120px; overflow: auto;
+  font: 12px/1.45 var(--mono); color: #cbd5e1; white-space: pre; }
+form.cfg { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px 14px; }
+form.cfg label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+form.cfg input, form.cfg select { font: 13px var(--mono); padding: 5px 9px; border-radius: 7px; width: 100%;
+  border: 1px solid var(--line); background: rgba(0, 0, 0, .35); color: var(--text); }
+#logs { margin: 0; max-height: 60vh; overflow-y: auto; font: 12px/1.6 var(--mono); white-space: pre-wrap;
+  color: #cbd5e1; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>Codex 续跑监控</h1>
+  <div class="logo">&gt;_</div>
+  <div>
+    <h1>Agent 续跑监控</h1>
+    <div class="sub">Codex · Claude Code · tmux</div>
+  </div>
+  <span class="grow"></span>
+  <span class="muted" id="clock"></span>
   <span id="run-state" class="pill"></span>
   <button id="toggle-run"></button>
-  <span class="muted" id="clock"></span>
 </header>
 <main>
   <div id="err"></div>
 
-  <section>
-    <h2>tmux 会话 <span class="muted">勾选要监控的会话（带 Codex 标签的为自动检测到的 Codex 会话）</span></h2>
-    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-      <button id="refresh">刷新列表</button>
-      <button id="auto">选中全部 Codex 会话</button>
-      <button id="none">全部取消</button>
+  <div class="block">
+    <div class="toolbar">
+      <h2>TMUX 会话</h2>
+      <button class="xs" id="refresh">刷新</button>
+      <button class="xs" id="auto" title="监控所有识别到 Codex / Claude Code 的会话">监控全部 Agent</button>
+      <button class="xs" id="none">全部取消</button>
+      <span class="grow"></span>
+      <button class="xs" id="send-all" title="向所有监控中且未在工作的任务立即发送">全部立即发送</button>
     </div>
-    <div class="sessions" id="sessions"></div>
-  </section>
+    <div class="cards" id="cards"></div>
+  </div>
 
-  <section>
-    <h2>任务状态 <span class="muted">停止超过阈值后随机等待，再发送续跑文本</span></h2>
-    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-      <button id="send-all" title="向所有监控中且未在工作的任务立即发送">全部立即发送</button>
+  <div class="block">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="panel" id="panel-session"></div>
+    <div class="panel" id="panel-cfg" hidden>
+      <form class="cfg" id="cfg">
+        <label>停止判定阈值（秒）<input name="stop_threshold" type="number" min="0"></label>
+        <label>随机等待下限（秒）<input name="wait_min" type="number" min="0"></label>
+        <label>随机等待上限（秒）<input name="wait_max" type="number" min="0"></label>
+        <label>画面无变化自动发送（秒，0 为关闭）
+          <input name="idle_timeout" type="number" min="0" title="输入框上方的画面超过这段时间没有任何变化，就自动发送续跑文本（即使看起来仍在工作）">
+        </label>
+        <label>输入框静默时间（秒，0 为不检查）
+          <input name="composer_quiet" type="number" min="0" title="输入框内容在这段时间内有变化（你正在输入）则跳过发送">
+        </label>
+        <label>扫描间隔（秒）<input name="poll" type="number" min="1"></label>
+        <label>发送文本<input name="send_text" type="text"></label>
+        <label>触发条件
+          <select name="trigger">
+            <option value="any">任何停止（空闲 / 容量错误）</option>
+            <option value="capacity">仅容量 / 限流错误</option>
+          </select>
+        </label>
+        <label>检测窗口（底部行数）<input name="window" type="number" min="1"></label>
+        <label>工作中标识（正则）<input name="busy_re" type="text"></label>
+        <label>容量错误标识（正则）<input name="cap_re" type="text"></label>
+        <label>目标完成标识（正则，出现即自动停止）<input name="goal_re" type="text"></label>
+        <label>等待确认标识（正则，出现时不发送）<input name="ask_re" type="text"></label>
+        <div style="display:flex;align-items:end"><button class="primary" type="submit">保存设置</button></div>
+      </form>
     </div>
-    <div class="panes" id="panes"></div>
-  </section>
-
-  <section>
-    <h2>参数设置</h2>
-    <form class="cfg" id="cfg">
-      <label>停止判定阈值（秒）<input name="stop_threshold" type="number" min="0"></label>
-      <label>随机等待下限（秒）<input name="wait_min" type="number" min="0"></label>
-      <label>随机等待上限（秒）<input name="wait_max" type="number" min="0"></label>
-      <label>扫描间隔（秒）<input name="poll" type="number" min="1"></label>
-      <label>发送文本<input name="send_text" type="text"></label>
-      <label>触发条件
-        <select name="trigger">
-          <option value="any">任何停止（空闲 / 容量错误）</option>
-          <option value="capacity">仅 “模型容量不足” 错误</option>
-        </select>
-      </label>
-      <label>输入框静默时间（秒，0 为不检查）
-        <input name="composer_quiet" type="number" min="0" title="输入框内容在这段时间内有变化（你正在输入）则跳过发送">
-      </label>
-      <label>检测窗口（底部行数）<input name="window" type="number" min="1"></label>
-      <label>工作中标识（正则）<input name="busy_re" type="text"></label>
-      <label>容量错误标识（正则）<input name="cap_re" type="text"></label>
-      <div style="display:flex;align-items:end"><button class="primary" type="submit">保存设置</button></div>
-    </form>
-  </section>
-
-  <section>
-    <h2>日志</h2>
-    <pre id="logs"></pre>
-  </section>
+    <div class="panel" id="panel-logs" hidden><pre id="logs"></pre></div>
+  </div>
 </main>
 <script>
-const STATE_NAMES = { WORKING: "工作中", CAPACITY: "容量不足已停止", STOPPED: "已停止", GONE: "已消失" };
-let snap = null, cfgDirty = false;
+const STATE_NAMES = { WORKING: "工作中", CAPACITY: "容量不足", STOPPED: "已停止", WAITING: "等待确认", GONE: "已消失" };
+const KIND_NAMES = { claude: "Claude", codex: "Codex" };
+const $ = id => document.getElementById(id);
+let snap = null, cfgDirty = false, activeTab = null;
+try { activeTab = localStorage.getItem("tab"); } catch (e) {}
 
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function dur(s) {
@@ -132,6 +221,15 @@ function dur(s) {
   const m = Math.floor(s / 60), r = s % 60;
   return m < 60 ? `${m} 分 ${r} 秒` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
 }
+function setHTML(el, html) { if (el._html === html) return false; el.innerHTML = html; el._html = html; return true; }
+function kindTag(k) { return `<span class="kind ${k || "shell"}">${KIND_NAMES[k] || "Shell"}</span>`; }
+// 显示用状态：目标完成 / 已暂停 优先于底层状态
+function view(o) {
+  if (o.paused && o.goal) return { cls: "GOAL", label: "目标已完成" };
+  if (o.paused && o.state !== "GONE") return { cls: "PAUSED", label: "已暂停" };
+  return { cls: o.state, label: STATE_NAMES[o.state] || o.state };
+}
+function pill(o) { const v = view(o); return `<span class="pill s-${v.cls}">${v.label}</span>`; }
 
 async function api(path, body) {
   const opt = body === undefined ? {} :
@@ -141,121 +239,194 @@ async function api(path, body) {
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
-
 async function act(path, body) {
-  try { render(await api(path, body)); document.getElementById("err").textContent = ""; }
-  catch (e) { document.getElementById("err").textContent = "操作失败：" + e.message; }
+  try { render(await api(path, body)); $("err").textContent = ""; }
+  catch (e) { $("err").textContent = "操作失败：" + e.message; }
 }
 
-function renderSessions(s) {
-  const box = document.getElementById("sessions");
-  if (!s.sessions.length) { box.innerHTML = '<div class="empty">没有发现 tmux 会话。请先在 tmux 中启动 Codex。</div>'; return; }
-  box.innerHTML = s.sessions.map(x => `
-    <div class="session ${x.selected ? "on" : ""}">
-      <label>
-        <input type="checkbox" data-session="${esc(x.name)}" ${x.selected ? "checked" : ""}>
-        <span class="name">${esc(x.name)}</span>
-        ${x.is_codex ? '<span class="tag">Codex</span>' : ""}
-        <span class="muted">${x.windows} 窗口${x.attached ? " · 已连接" : ""}</span>
-      </label>
-      <button class="small" data-stop-session="${esc(x.name)}" title="中断该会话中的任务并暂停自动发送">停止</button>
-      <button class="small danger" data-delete-session="${esc(x.name)}" title="删除（kill）该 tmux 会话">删除</button>
-    </div>`).join("");
+function cardInfo(x, s) {
+  if (!x.selected) return "未监控";
+  if (x.paused) return x.pause_reason || "已暂停";
+  if (x.state === "WORKING") return "运行中";
+  if (x.state === "WAITING") return "等待你确认，不自动发送";
+  if (!s.running) return "全局已暂停";
+  if (x.send_in != null) return `${dur(x.send_in)} 后发送`;
+  return x.panes > 1 ? `${x.panes} 个 pane` : "计时中";
 }
 
-function renderPanes(s) {
-  const box = document.getElementById("panes");
-  if (!s.panes.length) { box.innerHTML = '<div class="empty">尚未选择会话。</div>'; return; }
-  box.innerHTML = s.panes.map(p => {
-    let plan = "—";
-    if (p.state === "WORKING") plan = "无需操作";
-    else if (p.paused) plan = "任务已暂停" + (p.pause_reason ? `（${p.pause_reason}）` : "");
-    else if (!s.running) plan = "全局已暂停";
-    else if (p.send_in != null) plan = `${dur(p.send_in)} 后发送（本次随机等待 ${dur(p.wait_seconds)}）`;
-    else if (p.stopped_for != null) {
-      const left = s.config.stop_threshold - p.stopped_for;
-      plan = s.config.trigger === "capacity" && p.state !== "CAPACITY" ? "非容量错误，不触发"
-        : left > 0 ? `再停止 ${dur(left)} 后开始计划` : "即将计划发送";
-    }
+function renderCards(s) {
+  const box = $("cards");
+  if (!s.sessions.length) {
+    setHTML(box, '<div class="empty">没有发现 tmux 会话。请先在 tmux 中启动 Codex 或 Claude Code。</div>');
+    return;
+  }
+  setHTML(box, s.sessions.map(x => {
+    const n = esc(x.name), v = view(x), off = x.selected ? "" : "disabled";
+    return `<div class="card s-${x.selected ? v.cls : "OFF"} ${x.selected ? "" : "off"} ${x.name === activeTab ? "active" : ""}" data-tab="${n}">
+      <div class="row">
+        ${kindTag(x.kind)}<span class="name" title="${n}">${n}</span>${pill(x)}
+        <span class="info">${esc(cardInfo(x, s))}${x.attached ? " · 已连接" : ""}</span>
+      </div>
+      <div class="row">
+        <label class="switch" title="是否监控并自动续跑该会话">
+          <input type="checkbox" data-session="${n}" ${x.selected ? "checked" : ""}>监控</label>
+        ${x.paused
+          ? `<button class="xs primary" data-act="resume-s" data-name="${n}" ${off}>继续</button>`
+          : `<button class="xs" data-act="pause-s" data-name="${n}" ${off}>暂停</button>`}
+        <button class="xs" data-act="send-s" data-name="${n}" ${off} title="立即发送续跑文本">发送</button>
+        <button class="xs" data-act="stop-s" data-name="${n}" title="发送 Esc 中断任务并暂停自动发送">停止</button>
+        <button class="xs danger" data-act="del-s" data-name="${n}" title="删除（kill）该 tmux 会话">删除</button>
+      </div>
+    </div>`;
+  }).join(""));
+}
+
+function renderTabs(s) {
+  const names = s.sessions.map(x => x.name);
+  if (activeTab !== "@cfg" && activeTab !== "@logs" && !names.includes(activeTab)) activeTab = names[0] || "@cfg";
+  setHTML($("tabs"), s.sessions.map(x => {
+    const cls = x.selected ? view(x).cls : "OFF";
+    return `<button class="tab ${x.name === activeTab ? "active" : ""}" role="tab" data-tab="${esc(x.name)}">
+      <span class="dot s-${cls}"></span>${esc(x.name)}</button>`;
+  }).join("") + `<span class="tab-gap"></span>
+    <button class="tab ${activeTab === "@cfg" ? "active" : ""}" role="tab" data-tab="@cfg">⚙ 设置</button>
+    <button class="tab ${activeTab === "@logs" ? "active" : ""}" role="tab" data-tab="@logs">☰ 日志</button>`);
+  $("panel-cfg").hidden = activeTab !== "@cfg";
+  $("panel-logs").hidden = activeTab !== "@logs";
+  $("panel-session").hidden = activeTab.startsWith("@");
+}
+
+function planText(p, s) {
+  if (!p.monitored) return "未监控";
+  if (p.paused) return "已暂停" + (p.pause_reason ? `（${p.pause_reason}）` : "");
+  if (p.state === "WAITING") return "等待你确认，不自动发送";
+  if (!s.running) return "全局已暂停";
+  const idle = s.config.idle_timeout;
+  const idleLeft = idle > 0 && p.idle_for != null ? Math.max(0, idle - p.idle_for) : null;
+  const viaIdle = idleLeft != null ? `画面再静止 ${dur(idleLeft)} 后发送` : "不触发";
+  if (p.state === "WORKING") return idleLeft != null && p.idle_for >= 30 ? viaIdle : "无需操作";
+  if (s.config.trigger === "capacity" && p.state !== "CAPACITY") return viaIdle;
+  if (p.send_in != null) return `${dur(p.send_in)} 后发送（随机等待 ${dur(p.wait_seconds)}）`;
+  if (p.stopped_for != null) {
+    const left = s.config.stop_threshold - p.stopped_for;
+    return left > 0 ? `再停止 ${dur(left)} 后开始计划` : "即将计划发送";
+  }
+  return "—";
+}
+
+function renderPanel(s) {
+  const box = $("panel-session");
+  if (activeTab.startsWith("@")) return;
+  const sess = s.sessions.find(x => x.name === activeTab);
+  const panes = s.panes.filter(p => p.session === activeTab);
+  if (!sess || !panes.length) { setHTML(box, '<div class="empty">该会话中没有 pane。</div>'); return; }
+  // 记住各终端预览的滚动位置（贴底则继续贴底）
+  const scroll = {};
+  box.querySelectorAll("pre[data-pre]").forEach(el => {
+    scroll[el.dataset.pre] = { top: el.scrollTop, left: el.scrollLeft,
+      bottom: el.scrollTop + el.clientHeight >= el.scrollHeight - 6 };
+  });
+  const html = panes.map(p => {
+    const t = esc(p.target), off = p.monitored ? "" : "disabled";
     return `<div class="pane">
       <div class="pane-head">
-        <span class="target">${esc(p.target)}</span>
-        <span class="pill ${p.state}">${STATE_NAMES[p.state] || p.state}</span>
-        ${p.is_codex ? "" : '<span class="muted">（未识别为 Codex）</span>'}
+        ${kindTag(p.kind)}<span class="target">${t}</span>${pill(p)}
+        ${p.monitored ? "" : '<span class="muted">未监控（在上方卡片打开“监控”开关）</span>'}
         <span class="grow"></span>
-        ${p.paused ? '<span class="pill PAUSED">已暂停</span>' : ""}
         ${p.paused
-          ? `<button class="small primary" data-resume="${esc(p.target)}">继续</button>`
-          : `<button class="small" data-pause="${esc(p.target)}">暂停</button>`}
-        <button class="small" data-send="${esc(p.target)}">立即发送</button>
+          ? `<button class="xs primary" data-act="resume-p" data-name="${t}" ${off}>继续</button>`
+          : `<button class="xs" data-act="pause-p" data-name="${t}" ${off}>暂停</button>`}
+        <button class="xs" data-act="send-p" data-name="${t}" ${off}>立即发送</button>
       </div>
-      <div class="kv">
-        <span>已停止：<b>${dur(p.stopped_for)}</b></span>
-        <span>计划：<b>${esc(plan)}</b></span>
-        <span>输入框：<b>${p.composer_quiet_for == null ? "未见变化" : dur(p.composer_quiet_for) + "前有变化"}</b></span>
-        <span>已发送：<b>${p.send_count} 次</b>${p.last_sent_ago != null ? `（${dur(p.last_sent_ago)}前）` : ""}</span>
-        <span>进程：<b>${esc(p.command)}</b></span>
+      <div class="stats">
+        <div class="stat"><small>计划</small><b title="${esc(planText(p, s))}">${esc(planText(p, s))}</b></div>
+        <div class="stat"><small>已停止</small><b>${dur(p.stopped_for)}</b></div>
+        <div class="stat"><small>画面无变化</small><b>${dur(p.idle_for)}</b></div>
+        <div class="stat"><small>输入框</small><b>${p.composer_quiet_for == null ? "未见变化" : dur(p.composer_quiet_for) + "前有变化"}</b></div>
+        <div class="stat"><small>已发送</small><b>${p.send_count} 次${p.last_sent_ago != null ? `（${dur(p.last_sent_ago)}前）` : ""}</b></div>
+        <div class="stat"><small>进程</small><b>${esc(p.command) || "—"}</b></div>
       </div>
-      ${p.detail ? `<div class="muted">${esc(p.detail)}</div>` : ""}
-      ${p.note ? `<div class="muted">最近动作：${esc(p.note)}</div>` : ""}
-      <details data-target="${esc(p.target)}" ${openPreviews.has(p.target) ? "open" : ""}>
-        <summary class="muted">屏幕预览</summary><pre>${esc(p.preview)}</pre></details>
+      ${p.note || p.detail ? `<div class="note">${p.note ? "最近动作：" + esc(p.note) : ""}${p.note && p.detail ? " · " : ""}${esc(p.detail)}</div>` : ""}
+      <div class="term">
+        <div class="term-bar"><i></i><i></i><i></i>${t} — 屏幕预览</div>
+        <pre data-pre="${t}">${esc(p.preview)}</pre>
+      </div>
     </div>`;
   }).join("");
+  if (!setHTML(box, html)) return;
+  box.querySelectorAll("pre[data-pre]").forEach(el => {
+    const old = scroll[el.dataset.pre];
+    if (!old || old.bottom) el.scrollTop = el.scrollHeight;
+    else { el.scrollTop = old.top; el.scrollLeft = old.left; }
+  });
 }
-
-const openPreviews = new Set();
 
 function renderConfig(s) {
   if (cfgDirty) return;
-  const f = document.getElementById("cfg");
+  const f = $("cfg");
   for (const [k, v] of Object.entries(s.config)) {
-    if (f.elements[k]) f.elements[k].value = String(v);
+    if (f.elements[k] && document.activeElement !== f.elements[k]) f.elements[k].value = String(v);
   }
 }
 
 function render(s) {
   snap = s;
-  const rs = document.getElementById("run-state");
+  const rs = $("run-state");
   rs.textContent = s.running ? "自动续跑：运行中" : "自动续跑：已暂停";
-  rs.className = "pill " + (s.running ? "WORKING" : "STOPPED");
-  document.getElementById("toggle-run").textContent = s.running ? "暂停自动发送" : "启动自动发送";
-  document.getElementById("clock").textContent = "更新于 " + new Date(s.now * 1000).toLocaleTimeString();
-  renderSessions(s); renderPanes(s); renderConfig(s);
-  const logs = document.getElementById("logs");
-  logs.textContent = s.logs.slice().reverse().join("\n") || "暂无日志";
+  rs.className = "pill " + (s.running ? "s-WORKING" : "s-STOPPED");
+  $("toggle-run").textContent = s.running ? "暂停自动发送" : "启动自动发送";
+  $("toggle-run").className = s.running ? "" : "primary";
+  $("clock").textContent = "更新于 " + new Date(s.now * 1000).toLocaleTimeString();
+  renderTabs(s); renderCards(s); renderPanel(s); renderConfig(s);
+  $("logs").textContent = s.logs.slice().reverse().join("\n") || "暂无日志";
 }
 
-document.getElementById("toggle-run").onclick = () => act("/api/running", { running: !snap.running });
-document.getElementById("refresh").onclick = () => act("/api/refresh", {});
-document.getElementById("auto").onclick = () => act("/api/auto-select", {});
-document.getElementById("none").onclick = () => act("/api/select", { sessions: [] });
-document.getElementById("sessions").onchange = e => {
+function setTab(name) {
+  activeTab = name;
+  try { localStorage.setItem("tab", name); } catch (e) {}
+  if (snap) render(snap);
+}
+
+$("toggle-run").onclick = () => snap && act("/api/running", { running: !snap.running });
+$("refresh").onclick = () => act("/api/refresh", {});
+$("auto").onclick = () => act("/api/auto-select", {});
+$("none").onclick = () => act("/api/select", { sessions: [] });
+$("send-all").onclick = () => {
+  const n = snap ? snap.panes.filter(p => p.monitored && !p.paused && (p.state === "STOPPED" || p.state === "CAPACITY")).length : 0;
+  if (!n) { $("err").textContent = "没有可发送的任务（均在工作中、已暂停或未监控）"; return; }
+  if (confirm(`立即向 ${n} 个未在工作的任务发送 “${snap.config.send_text}”？`)) act("/api/send-all", {});
+};
+$("tabs").addEventListener("click", e => {
+  const tab = e.target.closest("[data-tab]");
+  if (tab) setTab(tab.dataset.tab);
+});
+$("cards").addEventListener("change", e => {
+  if (!e.target.dataset.session) return;
   const names = [...document.querySelectorAll("[data-session]")].filter(c => c.checked).map(c => c.dataset.session);
   act("/api/select", { sessions: names });
-};
-document.getElementById("send-all").onclick = () => {
-  const n = snap ? snap.panes.filter(p => !p.paused && (p.state === "STOPPED" || p.state === "CAPACITY")).length : 0;
-  if (n && confirm(`立即向 ${n} 个未在工作的任务发送 “${snap.config.send_text}”？`)) act("/api/send-all", {});
-};
-document.getElementById("panes").addEventListener("click", e => {
-  const d = e.target.dataset;
-  if (d.send && confirm(`立即向 ${d.send} 发送 “${snap.config.send_text}”？`)) act("/api/pane/send", { target: d.send });
-  if (d.pause) act("/api/pane/paused", { target: d.pause, paused: true });
-  if (d.resume) act("/api/pane/paused", { target: d.resume, paused: false });
 });
-document.getElementById("sessions").addEventListener("click", e => {
-  const d = e.target.dataset;
-  if (d.stopSession && confirm(`停止会话 ${d.stopSession}？\n将向其中的 Codex 发送 Esc 中断当前任务，并暂停自动发送。`))
-    act("/api/session/stop", { name: d.stopSession });
-  if (d.deleteSession && confirm(`确定删除 tmux 会话 ${d.deleteSession}？\n会话及其中运行的所有程序都会被终止，且无法恢复。`))
-    act("/api/session/delete", { name: d.deleteSession });
+
+const ACTIONS = {
+  "pause-s": name => act("/api/session/paused", { name, paused: true }),
+  "resume-s": name => act("/api/session/paused", { name, paused: false }),
+  "send-s": name => confirm(`立即向会话 ${name} 发送 “${snap.config.send_text}”？`) && act("/api/session/send", { name }),
+  "stop-s": name => confirm(`停止会话 ${name}？\n将向其中的任务发送 Esc 中断，并暂停自动发送。`)
+    && act("/api/session/stop", { name }),
+  "del-s": name => confirm(`确定删除 tmux 会话 ${name}？\n会话及其中运行的所有程序都会被终止，且无法恢复。`)
+    && act("/api/session/delete", { name }),
+  "pause-p": target => act("/api/pane/paused", { target, paused: true }),
+  "resume-p": target => act("/api/pane/paused", { target, paused: false }),
+  "send-p": target => confirm(`立即向 ${target} 发送 “${snap.config.send_text}”？`) && act("/api/pane/send", { target }),
+};
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-act]");
+  if (btn) { if (!btn.disabled) ACTIONS[btn.dataset.act](btn.dataset.name); return; }
+  if (e.target.closest(".switch")) return;
+  const card = e.target.closest(".card");
+  if (card) setTab(card.dataset.tab);
 });
-document.getElementById("panes").addEventListener("toggle", e => {
-  const t = e.target.dataset && e.target.dataset.target;
-  if (t) e.target.open ? openPreviews.add(t) : openPreviews.delete(t);
-}, true);
-const cfgForm = document.getElementById("cfg");
+
+const cfgForm = $("cfg");
 cfgForm.addEventListener("input", () => { cfgDirty = true; });
 cfgForm.onsubmit = async e => {
   e.preventDefault();
@@ -269,8 +440,11 @@ cfgForm.onsubmit = async e => {
 };
 
 async function poll() {
-  try { render(await api("/api/state")); }
-  catch (e) { document.getElementById("err").textContent = "无法连接监控服务：" + e.message; }
+  try {
+    const s = await api("/api/state");
+    render(s);
+    if ($("err").textContent.startsWith("无法连接")) $("err").textContent = "";
+  } catch (e) { $("err").textContent = "无法连接监控服务：" + e.message; }
   setTimeout(poll, 2000);
 }
 poll();

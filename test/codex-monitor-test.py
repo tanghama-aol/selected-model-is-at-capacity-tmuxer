@@ -14,6 +14,14 @@ TYPED_FRAME = "• Done.\n\n› hello\n"
 CAP_FRAME = "■ rate limit exceeded. Please try again later.\n\n› Ask Codex\n"
 GOAL_FRAME = "• Goal achieved\n\n› Ask Codex to do anything\n"
 
+RULE = "─" * 60
+CLAUDE_IDLE = f"⏺ Done.\n\n✻ Churned for 1m 2s\n\n{RULE}\n❯ \n{RULE}\n  ? for shortcuts\n"
+CLAUDE_WORKING = (f"⏺ Reading files\n\n✻ Thinking… (12s · esc to interrupt)\n\n"
+                  f"{RULE}\n❯ \n{RULE}\n  ⏵⏵ bypass permissions on\n")
+CLAUDE_GOAL = f"⏺ Goal achieved: all tests pass\n\n{RULE}\n❯ \n{RULE}\n  ? for shortcuts\n"
+CLAUDE_ASK = ("Do you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n"
+              "  3. No\n\nEsc to cancel\n")
+
 
 class FakeTmux:
     def __init__(self):
@@ -64,7 +72,9 @@ class MonitorTest(unittest.TestCase):
         self.t = 1000.0
         self.tmux = FakeTmux()
         self.rng = FixedRng(120)
-        self.m = cm.Monitor(tmux=self.tmux, clock=lambda: self.t, rng=self.rng)
+        # 既有用例只验证"停止 → 随机等待 → 发送"流程，关闭"画面无变化"条件
+        self.m = cm.Monitor(tmux=self.tmux, clock=lambda: self.t, rng=self.rng,
+                            config={"idle_timeout": 0})
         self.m.select(["a"])
 
     def advance(self, seconds):
@@ -271,7 +281,8 @@ class MonitorTest(unittest.TestCase):
         self.tmux.frames["b:0.0"] = IDLE_FRAME
         self.m.tick()
         snap = self.m.snapshot()
-        self.assertEqual([p["target"] for p in snap["panes"]], ["a:0.0"])
+        self.assertEqual([p["target"] for p in snap["panes"] if p["monitored"]], ["a:0.0"])
+        self.assertEqual([p["target"] for p in snap["panes"]], ["a:0.0", "b:0.0"])
         self.assertEqual({s["name"]: s["selected"] for s in snap["sessions"]},
                          {"a": True, "b": False})
 
@@ -320,6 +331,119 @@ class MonitorTest(unittest.TestCase):
         self.advance(40)
         self.advance(130)
         self.assertEqual(len(self.tmux.sent), 1)
+
+    # ---- Claude Code ---------------------------------------------------------
+    def use_claude(self, frame, command="node"):
+        self.tmux.frames["a:0.0"] = frame
+        self.tmux.commands["a:0.0"] = command
+
+    def test_detects_claude_code(self):
+        cfg = cm.DEFAULT_CONFIG
+        self.assertEqual(cm.detect_kind("claude", "", cfg), "claude")
+        self.assertEqual(cm.detect_kind("node", CLAUDE_IDLE, cfg), "claude")
+        self.assertEqual(cm.detect_kind("node", CLAUDE_WORKING, cfg), "claude")
+        self.assertEqual(cm.detect_kind("node", IDLE_FRAME, cfg), "codex")
+        self.assertEqual(cm.detect_kind("bash", "$ ls\n", cfg), "")
+        self.use_claude(CLAUDE_IDLE)
+        self.advance(1)
+        self.assertEqual(self.pane().kind, "claude")
+        session = self.m.snapshot()["sessions"][0]
+        self.assertEqual((session["kind"], session["state"]), ("claude", cm.STOPPED))
+
+    def test_claude_classify_and_composer(self):
+        cfg = cm.DEFAULT_CONFIG
+        self.assertEqual(cm.classify(CLAUDE_WORKING, cfg)[0], cm.WORKING)
+        self.assertEqual(cm.classify(CLAUDE_IDLE, cfg)[0], cm.STOPPED)
+        self.assertEqual(cm.extract_composer(CLAUDE_IDLE), "❯")
+        typed = CLAUDE_IDLE.replace("❯ ", "❯ hello")
+        self.assertEqual(cm.extract_composer(typed), "❯ hello")
+        boxed = "out\n╭──────╮\n│ > hi │\n╰──────╯\n  ? for shortcuts\n"
+        self.assertEqual(cm.split_screen(boxed), ("out", "│ > hi │"))
+        # 页脚变化既不算输入框变化，也不算上方画面变化
+        other = CLAUDE_IDLE.replace("? for shortcuts", "12:34 · 41% context")
+        self.assertEqual(cm.split_screen(CLAUDE_IDLE), cm.split_screen(other))
+
+    def test_claude_stop_then_continue(self):
+        self.use_claude(CLAUDE_IDLE)
+        self.advance(1)
+        self.advance(30)
+        self.advance(120)
+        self.assertEqual(self.tmux.sent, [("a:0.0", "continue")])
+
+    def test_claude_goal_achieved_stops(self):
+        self.use_claude(CLAUDE_GOAL)
+        self.advance(1)
+        self.assertFalse(self.pane().enabled)
+        self.advance(1000)
+        self.assertEqual(self.tmux.sent, [])
+        self.assertTrue(self.m.snapshot()["sessions"][0]["goal"])
+
+    def test_waiting_for_confirmation_never_sends(self):
+        self.m.update_config({"idle_timeout": 60})
+        self.use_claude(CLAUDE_ASK)
+        self.advance(1)
+        self.assertEqual(self.pane().state, cm.WAITING)
+        self.advance(1000)
+        self.advance(1000)
+        self.assertEqual(self.tmux.sent, [])
+        self.assertEqual(self.m.send_all(), [])
+
+    # ---- 输入框上方画面无变化 → 自动 continue ----------------------------------
+    def test_idle_screen_sends_even_if_it_looks_working(self):
+        self.m.update_config({"idle_timeout": 100})
+        self.advance(1)                      # WORKING 画面，但之后一直不变（卡住）
+        self.advance(99)
+        self.assertEqual(self.tmux.sent, [])
+        self.advance(1)                      # 首次观察后正好 100s
+        self.assertEqual(self.tmux.sent, [("a:0.0", "continue")])
+        self.assertIn("无变化", self.pane().note)
+        self.advance(99)                     # 发送后重新计时
+        self.assertEqual(len(self.tmux.sent), 1)
+        self.advance(1)
+        self.assertEqual(len(self.tmux.sent), 2)
+
+    def test_changing_output_resets_idle_timer(self):
+        self.m.update_config({"idle_timeout": 100})
+        for i in range(50):
+            self.tmux.frames["a:0.0"] = f"› x\n\n• Working ({i}s • esc to interrupt)\n\n› Ask Codex\n"
+            self.advance(10)
+        self.assertEqual(self.tmux.sent, [])
+
+    def test_footer_change_does_not_reset_idle_timer(self):
+        self.m.update_config({"idle_timeout": 100, "trigger": "capacity"})
+        for i in range(11):
+            self.use_claude(CLAUDE_IDLE.replace("? for shortcuts", f"clock {i}"))
+            self.advance(10)
+        self.assertEqual(len(self.tmux.sent), 1)
+
+    def test_idle_respects_composer_quiet_pause_and_running(self):
+        self.m.update_config({"idle_timeout": 100, "trigger": "capacity"})
+        self.tmux.frames["a:0.0"] = IDLE_FRAME
+        self.advance(1)
+        self.advance(95)
+        self.tmux.frames["a:0.0"] = TYPED_FRAME      # 用户刚开始输入
+        self.advance(5)
+        self.assertEqual(self.tmux.sent, [])
+        self.advance(20)                             # 输入框静默期已过
+        self.assertEqual(len(self.tmux.sent), 1)
+        self.m.set_pane_paused("a:0.0", True)
+        self.advance(1000)
+        self.m.set_pane_paused("a:0.0", False)
+        self.m.set_running(False)
+        self.advance(1000)
+        self.assertEqual(len(self.tmux.sent), 1)
+
+    def test_session_pause_and_send(self):
+        self.tmux.frames["a:1.0"] = IDLE_FRAME
+        self.m.tick()
+        self.assertEqual(self.m.send_session("a"), ["a:1.0"])   # a:0.0 工作中
+        self.m.set_session_paused("a", True)
+        self.assertFalse(self.pane().enabled)
+        self.assertFalse(self.m.panes["a:1.0"].enabled)
+        self.m.set_session_paused("a", False)
+        self.assertTrue(self.pane().enabled)
+        with self.assertRaises(KeyError):
+            self.m.set_session_paused("nope", True)
 
     def test_codex_sessions_sorted_first(self):
         self.tmux.frames = {"a:0.0": "$ ls\n", "b:0.0": "$ top\n", "c:0.0": WORKING_FRAME}
