@@ -1,10 +1,10 @@
-r"""web_server — Codex / Claude Code 自动续跑监控的中文 Web 界面（Linux / macOS / Windows）。
+r"""web_server — Codex / Claude Code / Gemini (agy) 自动续跑监控的中文 Web 界面（Linux / macOS / Windows）。
 
 用法: capacity-tmuxer-web [--host 127.0.0.1] [--port 8765] [--auto] [会话名 ...]
      Windows: .\bin\capacity-tmuxer-web.ps1 --auto
 
   会话名      启动时即监控的 tmux 会话
-  --auto      启动时自动选中所有检测到 Codex / Claude Code 的会话
+  --auto      启动时自动选中所有识别到的 Agent 会话
   --paused    启动时不自动发送（只显示状态）
 
 打开 http://127.0.0.1:8765 即可在页面上选择会话、查看状态、修改参数。
@@ -107,11 +107,11 @@ def make_handler(monitor):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Codex / Claude Code 自动续跑监控 Web 界面")
+    ap = argparse.ArgumentParser(description="Codex / Claude Code / Gemini (agy) 自动续跑监控 Web 界面")
     ap.add_argument("sessions", nargs="*", help="启动时即监控的 tmux 会话")
     ap.add_argument("--host", default=os.environ.get("WEB_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("WEB_PORT", "8765")))
-    ap.add_argument("--auto", action="store_true", help="自动选中检测到 Codex / Claude Code 的会话")
+    ap.add_argument("--auto", action="store_true", help="自动选中所有识别到的 Agent 会话")
     ap.add_argument("--paused", action="store_true", help="启动时暂停自动发送")
     args = ap.parse_args(argv)
 

@@ -1,4 +1,4 @@
-"""codex_monitor — 监控 tmux 中的 Codex / Claude Code 任务，停止后随机等待再发送 continue。
+"""codex_monitor — 监控 tmux 中的 Codex / Claude Code / Gemini (agy) 任务，停止后随机等待再发送 continue。
 
 纯标准库实现（Python 3.8+，Linux / macOS / Windows 通用）。核心逻辑（Monitor.tick）与 tmux 调用（Tmux）分离，
 时钟与随机数均可注入，便于测试。
@@ -14,7 +14,7 @@ from collections import deque
 from tmux_backend import Tmux  # noqa: F401  (re-exported for callers)
 
 # 状态常量
-WORKING = "WORKING"      # 正在工作（检测到 esc to interrupt）
+WORKING = "WORKING"      # 正在工作
 WAITING = "WAITING"      # 正在等待用户确认（权限/选择菜单），不自动发送
 CAPACITY = "CAPACITY"    # 因 "Selected model is at capacity" 停止
 STOPPED = "STOPPED"      # 已停止（空闲）
@@ -40,20 +40,31 @@ DEFAULT_CONFIG = {
                 r"Selected model is at capacity|^\s*[›»] ",
 }
 
+GEMINI_FOOTER_RE = re.compile(
+    r"^\s*(?:(?P<hint>\S.*?)[ \t]{2,})?Orchestrator\s*·\s*Gemini\b", re.I)
+
 
 def classify(text, cfg):
     """根据 pane 底部内容返回 (state, detail)。"""
     lines = text.rstrip("\n").split("\n")
     tail = lines[-int(cfg["window"]):]
-    busy = re.compile(cfg["busy_re"], re.I)
-    cap = re.compile(cfg["cap_re"], re.I)
-    for line in tail:
-        if busy.search(line):
-            return WORKING, line.strip()
+    recent = [line for line in tail if line.strip()]
+    footer = recent[-1] if recent else ""
+    gemini = GEMINI_FOOTER_RE.match(footer)
+    gemini_busy = gemini and (gemini["hint"] or "").lower() == "esc to cancel"
+    if not gemini_busy:
+        busy = re.compile(cfg["busy_re"], re.I)
+        for line in tail:
+            if busy.search(line):
+                return WORKING, line.strip()
     ask = re.compile(cfg["ask_re"], re.I)
-    for line in [l for l in tail if l.strip()][-8:]:
+    # agy 工作中也显示 Esc to cancel。只从确认检测中排除它自己的页脚。
+    for line in (recent[:-1] if gemini_busy else recent)[-8:]:
         if ask.search(line):
             return WAITING, line.strip()
+    if gemini_busy:
+        return WORKING, footer.strip()
+    cap = re.compile(cfg["cap_re"], re.I)
     for line in tail:
         if cap.search(line):
             return CAPACITY, line.strip()
@@ -61,16 +72,19 @@ def classify(text, cfg):
 
 
 def detect_kind(command, text, cfg, previous=""):
-    """识别 pane 中运行的 agent：返回 "claude" / "codex" / ""。
+    """识别 pane 中运行的 agent：返回 "claude" / "codex" / "gemini" / ""。
 
-    优先看进程名；进程名看不出来时沿用上次的识别结果（previous），
-    避免画面滚动导致类型来回跳变；最后才按画面内容判断。
+    优先看进程名和 Gemini 页脚，再沿用上次结果，最后按画面内容判断。
     """
     cmd = (command or "").lower()
+    if re.split(r"[/\\]", cmd)[-1] in ("agy", "agy.exe"):
+        return "gemini"
     if "claude" in cmd:
         return "claude"
     if "codex" in cmd:
         return "codex"
+    if text and GEMINI_FOOTER_RE.match(text.rstrip().rsplit("\n", 1)[-1]):
+        return "gemini"
     if previous:
         return previous
     if text:
@@ -81,9 +95,9 @@ def detect_kind(command, text, cfg, previous=""):
     return ""
 
 
-# 提示符行：Codex 的 › »，Claude Code 的 ❯（旧版为 >，可能带 │ 边框）
+# 提示符行：Codex 的 › »，Claude Code 的 ❯ 或 >，agy 的 >
 COMPOSER_ROW_RE = re.compile(r"^\s*(?:│\s*)?(?:[›»]|[❯>](?=\s|$))")
-# 分隔线 / 边框线（Claude Code 输入框上下各有一条）
+# 分隔线 / 边框线（Claude Code 和 agy 的输入框上下各有一条）
 RULE_RE = re.compile(r"^\s*[╭╰]?[─━═]{4,}[╮╯]?\s*$")
 
 
@@ -136,7 +150,7 @@ class PaneState:
         self.target = target
         self.session = session
         self.command = ""
-        self.kind = ""               # "claude" / "codex" / ""（未识别）
+        self.kind = ""               # "claude" / "codex" / "gemini" / ""（未识别）
         self.state = STOPPED
         self.detail = ""
         self.enabled = True          # 是否对该 pane 自动发送（False = 已暂停）
@@ -252,7 +266,7 @@ class Monitor:
         self._wake.set()
 
     def auto_select(self):
-        """选中所有检测到 Codex / Claude Code 的会话。"""
+        """选中所有检测到 agent 的会话。"""
         self.refresh()
         with self.lock:
             names = [s["name"] for s in self.sessions if s["is_codex"]]
@@ -310,7 +324,7 @@ class Monitor:
                     and self._send(p, self.clock(), manual=True)]
 
     def stop_session(self, name):
-        """停止会话中的任务：向各 pane 发送 Escape 中断 Codex，并暂停自动发送。"""
+        """向各 pane 发送 Escape 中断任务，并暂停自动发送。"""
         with self.lock:
             targets = [p for p in self.panes.values() if p.session == name]
             if not targets:
@@ -367,7 +381,7 @@ class Monitor:
         now = self.clock()
         with self.lock:
             seen = set()
-            codex_sessions = set()
+            agent_sessions = set()
             for p in panes:
                 target = p["target"]
                 seen.add(target)
@@ -382,14 +396,14 @@ class Monitor:
                     continue
                 pane.kind = detect_kind(p["command"], text, cfg, previous)
                 if pane.kind:
-                    codex_sessions.add(p["session"])
+                    agent_sessions.add(p["session"])
                 self._observe(pane, text, now, cfg)
             for target in list(self.panes):
                 if target not in seen:
                     del self.panes[target]
-            # 有 Codex / Claude Code 的会话排前面（稳定排序，其余保持原顺序）
+            # 有 agent 的会话排前面（稳定排序，其余保持原顺序）
             self.sessions = sorted(
-                (dict(s, is_codex=s["name"] in codex_sessions,
+                (dict(s, is_codex=s["name"] in agent_sessions,
                       selected=s["name"] in self.selected) for s in sessions),
                 key=lambda s: not s["is_codex"])
 
@@ -470,12 +484,16 @@ class Monitor:
 
     def _send(self, pane, now, manual=False, reason=""):
         cfg = self.config
+        fresh = self.tmux.capture(pane.target)
+        if fresh is None:
+            return False
+        if classify(fresh, cfg)[0] == WAITING:
+            pane.note = "等待你确认，跳过发送"
+            self.log(f"{pane.target} {pane.note}")
+            return False
         quiet = cfg["composer_quiet"]
         if quiet > 0:
-            # 发送前重新读取一次，保证判断基于最新的输入框内容
-            fresh = self.tmux.capture(pane.target)
-            if fresh is not None:
-                self._observe_composer(pane, fresh, now)
+            self._observe_composer(pane, fresh, now)
             changed_at = pane.composer_changed_at
             if changed_at is not None and now - changed_at < quiet:
                 pane.note = f"输入框内容在 {quiet} 秒内有变化，跳过发送"

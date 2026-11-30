@@ -21,6 +21,12 @@ CLAUDE_WORKING = (f"⏺ Reading files\n\n✻ Thinking… (12s · esc to interrup
 CLAUDE_GOAL = f"⏺ Goal achieved: all tests pass\n\n{RULE}\n❯ \n{RULE}\n  ? for shortcuts\n"
 CLAUDE_ASK = ("Do you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n"
               "  3. No\n\nEsc to cancel\n")
+GEMINI_FOOTER = "Orchestrator · Gemini 4 Neon · high\n"
+GEMINI_COMPOSER = f"{RULE}\n>\n{RULE}\n"
+GEMINI_WORKING = (f"> do the task\n\n⠿ Reading file …\n{GEMINI_COMPOSER}"
+                  f"esc to cancel   {GEMINI_FOOTER}")
+GEMINI_IDLE = f"● Done.\n\n{GEMINI_COMPOSER}{GEMINI_FOOTER}"
+GEMINI_ASK = "Allow command?\n> 1. Yes\n  2. No\n\nEsc to cancel\n"
 
 
 class FakeTmux:
@@ -387,6 +393,48 @@ class MonitorTest(unittest.TestCase):
         self.advance(1000)
         self.assertEqual(self.tmux.sent, [])
         self.assertEqual(self.m.send_all(), [])
+
+    def test_gemini_discovery_and_status(self):
+        self.tmux.frames = {"a:0.0": "$ ls\n", "b:0.0": GEMINI_WORKING,
+                            "c:0.0": GEMINI_IDLE}
+        self.tmux.commands = {"b:0.0": "agy.exe", "c:0.0": "node"}
+        self.m.select([])
+        self.assertEqual(self.m.auto_select(), ["b", "c"])
+        sessions = self.m.snapshot()["sessions"]
+        self.assertEqual([(s["name"], s["kind"], s["state"]) for s in sessions],
+                         [("b", "gemini", cm.WORKING), ("c", "gemini", cm.STOPPED),
+                          ("a", "", cm.STOPPED)])
+        self.assertEqual(cm.detect_kind("bash", GEMINI_IDLE + "$ ls\n",
+                                        cm.DEFAULT_CONFIG), "")
+
+    def test_gemini_resumes_after_stopping(self):
+        self.tmux.commands["a:0.0"] = "agy"
+        self.tmux.frames["a:0.0"] = GEMINI_WORKING
+        self.advance(1)
+        self.advance(200)
+        self.assertIsNone(self.pane().next_send_at)
+        self.assertEqual(self.tmux.sent, [])
+        self.tmux.frames["a:0.0"] = GEMINI_IDLE
+        self.advance(1)
+        self.assertEqual(self.pane().composer_text, ">")
+        self.advance(30)
+        self.advance(120)
+        self.assertEqual(self.tmux.sent, [("a:0.0", "continue")])
+
+    def test_gemini_confirmation_blocks_sends(self):
+        cfg = cm.DEFAULT_CONFIG
+        self.assertEqual(cm.classify(GEMINI_ASK, cfg)[0], cm.WAITING)
+        self.assertEqual(cm.classify(GEMINI_ASK + GEMINI_WORKING, cfg)[0], cm.WAITING)
+        self.tmux.commands["a:0.0"] = "agy"
+        self.tmux.frames["a:0.0"] = GEMINI_IDLE
+        self.m.update_config({"composer_quiet": 0})
+        self.advance(1)
+        self.tmux.frames["a:0.0"] = GEMINI_ASK
+        self.assertFalse(self.m.send_now("a:0.0"))  # Menu appeared since the last scan.
+        self.advance(1)
+        self.advance(1000)
+        self.assertEqual(self.pane().state, cm.WAITING)
+        self.assertEqual(self.tmux.sent, [])
 
     # ---- 输入框上方画面无变化 → 自动 continue ----------------------------------
     def test_idle_screen_sends_even_if_it_looks_working(self):

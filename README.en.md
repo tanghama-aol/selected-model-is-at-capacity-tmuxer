@@ -49,6 +49,9 @@ ln -s "$PWD/bin/capacity-tmuxer" ~/.local/bin/capacity-tmuxer
 
 ## Usage
 
+The web monitor discovers Codex, Claude Code, and Gemini (`agy`) panes. Run
+`python3 bin/capacity-tmuxer.py web --auto` and open `http://127.0.0.1:8765`.
+
 Whitelist the tmux sessions running Codex (session names are the arguments):
 
 ```sh

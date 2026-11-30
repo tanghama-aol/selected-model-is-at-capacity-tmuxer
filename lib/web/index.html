@@ -10,7 +10,7 @@
   --text: #e6ebf5; --muted: #8492ab; --line: rgba(120, 140, 180, .2);
   --accent: #5eead4; --accent-2: #818cf8;
   --ok: #34d399; --warn: #fbbf24; --bad: #fb7185; --idle: #64748b; --goal: #c084fc; --ask: #38bdf8;
-  --claude: #fb923c; --codex: #22d3ee;
+  --claude: #fb923c; --codex: #22d3ee; --gemini: #a5b4fc;
   --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, Menlo, monospace;
 }
 * { box-sizing: border-box; }
@@ -73,6 +73,7 @@ button.xs { padding: 1px 9px; font-size: 12px; border-radius: 6px; }
   text-transform: uppercase; color: #04121a; background: var(--idle); white-space: nowrap; }
 .kind.claude { background: var(--claude); box-shadow: 0 0 10px rgba(251, 146, 60, .4); }
 .kind.codex { background: var(--codex); box-shadow: 0 0 10px rgba(34, 211, 238, .4); }
+.kind.gemini { background: var(--gemini); box-shadow: 0 0 10px rgba(165, 180, 252, .4); }
 .kind.shell { color: var(--text); background: rgba(120, 140, 180, .25); }
 #err { color: var(--bad); }
 #err:empty { display: none; }
@@ -152,7 +153,7 @@ form.cfg input, form.cfg select { font: 13px var(--mono); padding: 5px 9px; bord
   <div class="logo">&gt;_</div>
   <div>
     <h1>Agent 续跑监控</h1>
-    <div class="sub">Codex · Claude Code · tmux</div>
+    <div class="sub">Codex · Claude Code · Gemini · tmux</div>
   </div>
   <span class="grow"></span>
   <span class="muted" id="clock"></span>
@@ -166,7 +167,7 @@ form.cfg input, form.cfg select { font: 13px var(--mono); padding: 5px 9px; bord
     <div class="toolbar">
       <h2>TMUX 会话</h2>
       <button class="xs" id="refresh">刷新</button>
-      <button class="xs" id="auto" title="监控所有识别到 Codex / Claude Code 的会话">监控全部 Agent</button>
+      <button class="xs" id="auto" title="监控所有识别到的 Agent 会话">监控全部 Agent</button>
       <button class="xs" id="none">全部取消</button>
       <span class="grow"></span>
       <button class="xs" id="send-all" title="向所有监控中且未在工作的任务立即发送">全部立即发送</button>
@@ -209,7 +210,7 @@ form.cfg input, form.cfg select { font: 13px var(--mono); padding: 5px 9px; bord
 </main>
 <script>
 const STATE_NAMES = { WORKING: "工作中", CAPACITY: "容量不足", STOPPED: "已停止", WAITING: "等待确认", GONE: "已消失" };
-const KIND_NAMES = { claude: "Claude", codex: "Codex" };
+const KIND_NAMES = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
 const $ = id => document.getElementById(id);
 let snap = null, cfgDirty = false, activeTab = null;
 try { activeTab = localStorage.getItem("tab"); } catch (e) {}
@@ -257,7 +258,7 @@ function cardInfo(x, s) {
 function renderCards(s) {
   const box = $("cards");
   if (!s.sessions.length) {
-    setHTML(box, '<div class="empty">没有发现 tmux 会话。请先在 tmux 中启动 Codex 或 Claude Code。</div>');
+    setHTML(box, '<div class="empty">没有发现 tmux 会话。请先在 tmux 中启动 Agent。</div>');
     return;
   }
   setHTML(box, s.sessions.map(x => {
